@@ -501,9 +501,15 @@ function renderSettings(main) {
         <button class="btn" id="backup">Save a backup file…</button>
         <button class="btn" id="restore">Restore from backup file…</button>
       </div>
-      <h2>Import from Google Sheets</h2>
-      <textarea id="paste" rows="6" style="width:100%" placeholder="Paste rows from Google Sheets, including the header row"></textarea>
-      <div class="toolbar" style="margin-top:8px"><button class="btn primary" id="import-paste">Import pasted rows</button><button class="btn" id="import-file">Import CSV file…</button></div>
+      <h2>Share with Google Sheets</h2>
+      <div class="toolbar">
+        <button class="btn primary" id="export-all">Export all orders…</button>
+        <button class="btn" id="import-file">Import a file…</button>
+      </div>
+      <details class="paste-box"><summary>Or paste rows copied from a sheet</summary>
+        <textarea id="paste" rows="6" style="width:100%" placeholder="Paste rows including the header row"></textarea>
+        <div class="toolbar" style="margin-top:8px"><button class="btn" id="import-paste">Import pasted rows</button></div>
+      </details>
     </div>`;
   let tiers = Calc.tiersOf(s).map((t) => ({ ...t }));
   const drawTiers = () => {
@@ -563,6 +569,7 @@ function renderSettings(main) {
     } catch (e) { alert('Could not restore: ' + e.message); }
   };
   $('#import-paste').onclick = () => importText($('#paste').value, '\t');
+  $('#export-all').onclick = () => exportCsv(state.data.orders.slice().sort((a, b) => (a.dateOrdered || '').localeCompare(b.dateOrdered || '')));
   $('#import-file').onclick = async () => {
     const f = await window.api.openText({ filters: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'txt'] }] });
     if (f) importText(f.text, f.path.endsWith('.tsv') ? '\t' : ',');
@@ -770,7 +777,7 @@ function printTicket(o) {
 // ---------- import / export ----------
 const HEADERS = { 'customer name': 'customer', 'phone number': 'phone', quantity: 'qty', 'part name': 'part', distributor: 'distributor', 'part number': 'partNumber',
   cost: 'cost', shipping: 'shipping', price: 'price', deposit: 'deposit', 'date ordered': 'dateOrdered', 'entered by': 'enteredBy', 'shipped to': 'shippedTo',
-  status: 'status', year: 'year', 'order number': 'orderNumber', notes: 'notes', 'paid in full': 'paidInFull', 'date received': 'dateReceived', 'installed by': 'installedBy' };
+  status: 'status', year: 'year', 'order number': 'orderNumber', notes: 'notes', 'paid in full': 'paidInFull', 'date received': 'dateReceived', 'installed by': 'installedBy', id: 'id', 'last updated': 'updatedAt' };
 
 function parseDelimited(text, delim) {
   const rows = []; let row = [], cell = '', q = false;
@@ -804,7 +811,10 @@ function importText(text, delim) {
     const raw = {}; map.forEach((k, i) => { if (k) raw[k] = (r[i] || '').trim(); });
     if (!raw.customer || raw.customer.toLowerCase() === 'customer name') continue;
     const o = blankOrder({ dateOrdered: '' });
+    const fileId = raw.id; delete raw.id;
     Object.assign(o, raw);
+    if (fileId) { o.id = fileId; o.idFromFile = true; }
+    o.updatedAt = raw.updatedAt && !isNaN(Date.parse(raw.updatedAt)) ? new Date(raw.updatedAt).toISOString() : '';
     o.customer = /[a-z]/.test(o.customer) ? o.customer.replace(/\s+/g, ' ') : Calc.titleCase(o.customer);
     for (const k of ['qty', 'cost', 'shipping', 'price', 'deposit']) o[k] = Calc.num(raw[k]);
     if (!o.qty) o.qty = 1;
@@ -815,25 +825,48 @@ function importText(text, delim) {
     o.status = /^declined$/i.test(o.status) ? 'Declined' : o.status;
     o.priceOverride = Math.abs(Calc.suggestedPrice(o, s) - o.price) > 0.02;
     o.depositOverride = Math.abs(Calc.suggestedDeposit(o.price, s) - o.deposit) > 0.5;
-    o.paidInFull = /^(y|yes|true|1)$/i.test(raw.paidInFull || '') || ['Installed', 'Sold'].includes(o.status);
+    o.paidInFull = raw.paidInFull !== undefined && raw.paidInFull !== '' ? /^(y|yes|true|1)$/i.test(raw.paidInFull) : ['Installed', 'Sold'].includes(o.status);
     added.push(o);
   }
   if (!added.length) { alert('No order rows found under the header.'); return; }
+  // Merge: rows exported from this app carry an ID, so the same order updates instead of duplicating.
   const key = (x) => [Calc.normName(x.customer), (x.part || '').toLowerCase(), x.dateOrdered, Calc.num(x.price)].join('|');
-  const have = new Set(state.data.orders.map(key));
-  const fresh = added.filter((x) => !have.has(key(x)));
-  if (!confirm(`Found ${added.length} rows. ${added.length - fresh.length} already exist and will be skipped. Import ${fresh.length} new orders?`)) return;
-  state.data.orders.push(...fresh); persist(); render(); toast(`Imported ${fresh.length} orders`);
+  const byId = new Map(state.data.orders.map((x) => [x.id, x]));
+  const byKey = new Set(state.data.orders.map(key));
+  const SAME = ['customer', 'phone', 'qty', 'part', 'distributor', 'partNumber', 'cost', 'shipping', 'price', 'deposit', 'dateOrdered', 'dateReceived', 'enteredBy', 'shippedTo', 'status', 'orderNumber', 'paidInFull', 'notes', 'installedBy'];
+  const fresh = [], updates = [], mineNewer = []; let same = 0;
+  for (const x of added) {
+    const cur = x.idFromFile ? byId.get(x.id) : null;
+    if (cur) {
+      if (SAME.every((k) => String(cur[k] ?? '') === String(x[k] ?? ''))) { same++; continue; }
+      if ((cur.updatedAt || '') > (x.updatedAt || '')) { mineNewer.push(x); continue; }
+      updates.push([cur, x]);
+    } else if (!x.idFromFile && byKey.has(key(x))) same++;
+    else fresh.push(x);
+  }
+  const parts = [`${fresh.length} new`, `${updates.length} changed`, `${same} already up to date`];
+  if (mineNewer.length) parts.push(`${mineNewer.length} skipped because your copy was edited more recently`);
+  if (!fresh.length && !updates.length) { alert(`Found ${added.length} rows: ${parts.join(', ')}. Nothing to import.`); return; }
+  if (!confirm(`Found ${added.length} rows: ${parts.join(', ')}.\n\nImport the new and changed orders?`)) return;
+  for (const x of fresh) { delete x.idFromFile; if (!x.updatedAt) x.updatedAt = new Date().toISOString(); state.data.orders.push(x); }
+  for (const [cur, x] of updates) { const id = cur.id; delete x.idFromFile; Object.assign(cur, x, { id }); }
+  // New names in "Entered by" join the staff list so they show in the dropdown.
+  const newStaff = [...new Set([...fresh, ...updates.map((u) => u[1])].map((x) => x.enteredBy).filter((n) => n && !s.staff.includes(n)))];
+  if (newStaff.length) s.staff = [...s.staff, ...newStaff];
+  persist(); render(); toast(`Imported ${fresh.length} new, updated ${updates.length}`);
 }
 
-async function exportCsv(rows) {
+function csvText(rows) {
   const head = ['Customer Name', 'Phone number', 'Quantity', 'Part name', 'Distributor', 'Part number', 'Cost', 'Shipping', 'Price', 'Deposit', 'Date ordered',
-    'Entered by', 'Shipped to', 'Status', 'PROFIT', 'BALANCE DUE', 'ORDER AGE', 'YEAR', 'ORDER NUMBER', 'Paid in full', 'Notes', 'Date received', 'Installed by'];
+    'Entered by', 'Shipped to', 'Status', 'PROFIT', 'BALANCE DUE', 'ORDER AGE', 'YEAR', 'ORDER NUMBER', 'Paid in full', 'Notes', 'Date received', 'Installed by', 'ID', 'Last updated'];
   const q = (v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const lines = [head.join(',')].concat(rows.map((o) => [o.customer, o.phone, o.qty, o.part, o.distributor, o.partNumber, o.cost, o.shipping, o.price, o.deposit,
     fmtDate(o.dateOrdered), o.enteredBy, o.shippedTo, o.status, Calc.profit(o), Calc.balanceDue(o), Calc.orderAge(o) ?? '', Calc.yearOf(o) ?? '', o.orderNumber,
-    o.paidInFull ? 'Yes' : 'No', o.notes, fmtDate(o.dateReceived), o.installedBy].map(q).join(',')));
-  const p = await window.api.saveText({ defaultName: `parts-orders-${todayISO()}.csv`, text: lines.join('\n'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    o.paidInFull ? 'Yes' : 'No', o.notes, fmtDate(o.dateReceived), o.installedBy, o.id, o.updatedAt || ''].map(q).join(',')));
+  return lines.join('\n');
+}
+async function exportCsv(rows) {
+  const p = await window.api.saveText({ defaultName: `parts-orders-${todayISO()}.csv`, text: csvText(rows), filters: [{ name: 'CSV', extensions: ['csv'] }] });
   if (p) toast('Exported ' + rows.length + ' orders');
 }
 

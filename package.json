@@ -1,7 +1,7 @@
 {
   "name": "parts-orders",
   "productName": "Parts Orders",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Special-order parts tracker (replaces the Google Sheet)",
   "main": "main.js",
   "scripts": {
