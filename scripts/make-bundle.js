@@ -1,5 +1,5 @@
-// Builds dist/app-bundle.json (the code in core/) to attach to a GitHub release.
-// Usage: node scripts/make-bundle.js   (version comes from package.json; tag the release v<version>)
+// Builds release/app-bundle.json + release/version.json from core/. Pushing them to main publishes the update.
+// Usage: bump version in package.json, then: node scripts/make-bundle.js
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -13,6 +13,7 @@ const files = {};
     else files[path.relative(core, p).split(path.sep).join('/')] = fs.readFileSync(p).toString('base64');
   }
 })(core);
-fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-fs.writeFileSync(path.join(root, 'dist', 'app-bundle.json'), JSON.stringify({ version, files }));
-console.log(`dist/app-bundle.json: v${version}, ${Object.keys(files).length} files`);
+fs.mkdirSync(path.join(root, 'release'), { recursive: true });
+fs.writeFileSync(path.join(root, 'release', 'app-bundle.json'), JSON.stringify({ version, files }));
+fs.writeFileSync(path.join(root, 'release', 'version.json'), JSON.stringify({ version }) + '\n');
+console.log(`release/: v${version}, ${Object.keys(files).length} files. Commit and push to publish.`);

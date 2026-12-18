@@ -1,6 +1,6 @@
 // Parts Orders launcher.
 // Picks the newest copy of the app (the one that shipped, or one downloaded from GitHub),
-// checking GitHub for a newer release first. Your data is never touched by updates.
+// checking GitHub (release/ folder of the repo) for a newer version first. Your data is never touched by updates.
 const { app } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -24,20 +24,19 @@ function installedUpdates() {
 async function fetchWithTimeout(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
-  try { return await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'parts-orders-updater', Accept: 'application/vnd.github+json' } }); }
+  try { return await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'parts-orders-updater', } }); }
   finally { clearTimeout(t); }
 }
 
-// Download the newest release's app-bundle.json into userData/updates/<version>.
+// The repo's release/ folder holds the published version: version.json (tiny, checked on every open)
+// and app-bundle.json (the app code, downloaded only when the version is newer).
+const RAW = `https://raw.githubusercontent.com/${REPO}/main/release/`;
 async function checkForUpdate(current) {
-  const res = await fetchWithTimeout(`https://api.github.com/repos/${REPO}/releases/latest`, 3000);
+  const res = await fetchWithTimeout(RAW + 'version.json?t=' + Date.now(), 3000);
   if (!res.ok) return null;
-  const rel = await res.json();
-  const v = String(rel.tag_name || '').replace(/^v/, '');
+  const v = String((await res.json()).version || '');
   if (!/^\d+\.\d+\.\d+$/.test(v) || !newer(v, current)) return null;
-  const asset = (rel.assets || []).find((a) => a.name === 'app-bundle.json');
-  if (!asset) return null;
-  const br = await fetchWithTimeout(asset.browser_download_url, 15000);
+  const br = await fetchWithTimeout(RAW + 'app-bundle.json?t=' + Date.now(), 15000);
   if (!br.ok) return null;
   const bundle = await br.json();
   if (bundle.version !== v || !bundle.files || !bundle.files['main.js']) return null;
