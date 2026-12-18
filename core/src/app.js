@@ -12,6 +12,7 @@ const state = {
   dash: { mode: 'all', key: null },
 };
 const S = () => state.data.settings;
+const showProfit = () => S().showProfit !== false;
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -437,9 +438,9 @@ function renderDashboard(main) {
     for (const o of live) { const k = periodKey(subMode, o); if (!k) continue; if (!g.has(k)) g.set(k, []); g.get(k).push(o); }
     const rows = [...g.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, list]) => {
       const s2 = Calc.stats(list);
-      return `<tr class="drill" data-mode="${subMode}" data-key="${esc(k)}"><td>${esc(periodLabel(subMode, k))}</td><td class="num">${list.length}</td><td class="num">${money(s2.totalRevenue)}</td><td class="num">${money(s2.totalProfit)}</td></tr>`;
+      return `<tr class="drill" data-mode="${subMode}" data-key="${esc(k)}"><td>${esc(periodLabel(subMode, k))}</td><td class="num">${list.length}</td><td class="num">${money(s2.totalRevenue)}</td>${showProfit() ? `<td class="num">${money(s2.totalProfit)}</td>` : ''}</tr>`;
     }).join('');
-    breakdown = `<h2>By ${subMode}</h2><table><thead><tr><th>${subMode[0].toUpperCase() + subMode.slice(1)}</th><th class="num">Orders</th><th class="num">Revenue</th><th class="num">Profit</th></tr></thead>${rows || '<tr><td class="muted">No dated orders.</td></tr>'}</table>`;
+    breakdown = `<h2>By ${subMode}</h2><table><thead><tr><th>${subMode[0].toUpperCase() + subMode.slice(1)}</th><th class="num">Orders</th><th class="num">Revenue</th>${showProfit() ? '<th class="num">Profit</th>' : ''}</tr></thead>${rows || '<tr><td class="muted">No dated orders.</td></tr>'}</table>`;
   }
   const seg = (m, l) => `<button class="seg-btn ${d.mode === m ? 'on' : ''}" data-mode="${m}">${l}</button>`;
   const idx = keys.indexOf(d.key);
@@ -453,7 +454,7 @@ function renderDashboard(main) {
     </div></div>
     <div class="cards">
       <div class="card"><div class="label">Revenue</div><div class="value">${money(st.totalRevenue)}</div>${delta(st.totalRevenue, pst && pst.totalRevenue, true)}</div>
-      <div class="card"><div class="label">Profit</div><div class="value">${money(st.totalProfit)}</div>${delta(st.totalProfit, pst && pst.totalProfit, true)}</div>
+      ${showProfit() ? `<div class="card"><div class="label">Profit</div><div class="value">${money(st.totalProfit)}</div>${delta(st.totalProfit, pst && pst.totalProfit, true)}</div>` : ''}
       <div class="card"><div class="label">Orders</div><div class="value">${st.totalOrders}</div>${delta(st.totalOrders, pst && pst.totalOrders, false)}</div>
       <div class="card"><div class="label">Balance owed by customers</div><div class="value">${money(st.outstanding)}</div></div>
       <div class="card"><div class="label">Deposits on open orders</div><div class="value">${money(st.depositsHeld)}</div></div>
@@ -461,8 +462,8 @@ function renderDashboard(main) {
     <div class="grid2">
       <div class="panel"><h2 style="margin-top:0">Status</h2><table>${Object.entries(st.statusCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${v}</td></tr>`).join('') || '<tr><td class="muted">No orders in this period.</td></tr>'}</table>
         ${breakdown}</div>
-      <div class="panel"><h2 style="margin-top:0">Distributor breakdown</h2><table><thead><tr><th>Distributor</th><th class="num">Orders</th><th class="num">Revenue</th><th class="num">Profit</th><th class="num">Per order</th><th style="width:30%"></th></tr></thead>
-        ${st.byDistributor.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${x.orders}</td><td class="num">${money(x.revenue)}</td><td class="num">${money(x.profit)}</td><td class="num">${money(x.perOrder)}</td><td><div class="bar" style="width:${(x.revenue / maxRev) * 100}%"></div></td></tr>`).join('')}</table>
+      <div class="panel"><h2 style="margin-top:0">Distributor breakdown</h2><table><thead><tr><th>Distributor</th><th class="num">Orders</th><th class="num">Revenue</th>${showProfit() ? '<th class="num">Profit</th><th class="num">Profit per order</th>' : '<th class="num">Avg sale</th>'}<th style="width:30%"></th></tr></thead>
+        ${st.byDistributor.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${x.orders}</td><td class="num">${money(x.revenue)}</td>${showProfit() ? `<td class="num">${money(x.profit)}</td><td class="num">${money(x.perOrder)}</td>` : `<td class="num">${money(x.orders ? x.revenue / x.orders : 0)}</td>`}<td><div class="bar" style="width:${(x.revenue / maxRev) * 100}%"></div></td></tr>`).join('')}</table>
         <h2>${trendTitle}</h2><table>${bk.map((k) => `<tr><td>${esc(bLabel(k))}</td><td style="width:60%"><div class="bar" style="width:${(buckets[k] / bMax) * 100}%"></div></td><td class="num">${money(buckets[k])}</td></tr>`).join('') || '<tr><td class="muted">No dated orders.</td></tr>'}</table></div>
     </div>
     <h2>Top customers</h2>
@@ -494,6 +495,8 @@ function renderSettings(main) {
     <div class="toolbar" style="margin-top:8px"><button class="btn" id="add-tier">+ Add a price range</button></div>
     <div id="tier-preview" class="summary"></div>
     <div class="modal-actions"><span></span><button class="btn primary" id="s-save">Save settings</button></div></div>
+    <h2>Profit</h2>
+    <div class="panel" style="max-width:760px" id="profit-box"></div>
     <h2>Data</h2>
     <div class="panel" style="max-width:760px">
       <div class="toolbar">
@@ -565,15 +568,41 @@ function renderSettings(main) {
     try {
       const d = JSON.parse(f.text); if (!Array.isArray(d.orders)) throw new Error('Not a Parts Orders backup');
       if (!confirm(`Replace all ${state.data.orders.length} current orders with ${d.orders.length} orders from the backup?`)) return;
-      state.data = { orders: d.orders, settings: { ...state.data.settings, ...(d.settings || {}) } }; persist(); render(); toast('Backup restored');
+      state.data = { orders: d.orders, settings: { ...state.data.settings, ...(d.settings || {}), showProfit: state.data.settings.showProfit, profitPin: state.data.settings.profitPin } }; persist(); render(); toast('Backup restored');
     } catch (e) { alert('Could not restore: ' + e.message); }
   };
+  drawProfitBox();
   $('#import-paste').onclick = () => importText($('#paste').value, '\t');
   $('#export-all').onclick = () => exportCsv(state.data.orders.slice().sort((a, b) => (a.dateOrdered || '').localeCompare(b.dateOrdered || '')));
   $('#import-file').onclick = async () => {
     const f = await window.api.openText({ filters: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'txt'] }] });
     if (f) importText(f.text, f.path.endsWith('.tsv') ? '\t' : ',');
   };
+}
+
+// ---------- profit visibility (per computer, optional PIN) ----------
+async function pinHash(pin) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('parts-orders:' + pin));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function drawProfitBox() {
+  const s = S(); const box = $('#profit-box'); if (!box) return;
+  if (showProfit()) {
+    box.innerHTML = `<div class="profit-row"><div><b>Profit is shown on this computer</b><div class="muted small">Hide it to show revenue only on the Dashboard and in exports.</div></div>
+      <div class="profit-actions"><input id="pf-pin" type="password" inputmode="numeric" placeholder="PIN (optional)" style="width:150px"><button class="btn" id="pf-hide">Hide profit</button></div></div>`;
+    $('#pf-hide').onclick = async () => {
+      const pin = $('#pf-pin').value.trim();
+      s.showProfit = false; s.profitPin = pin ? await pinHash(pin) : '';
+      persist(); render(); toast(pin ? 'Profit hidden. The PIN is needed to show it again.' : 'Profit hidden');
+    };
+  } else {
+    box.innerHTML = `<div class="profit-row"><div><b>Profit is hidden on this computer</b><div class="muted small">${s.profitPin ? 'Enter the PIN to show it again.' : 'The Dashboard and exports show revenue only.'}</div></div>
+      <div class="profit-actions">${s.profitPin ? '<input id="pf-pin" type="password" inputmode="numeric" placeholder="PIN" style="width:150px">' : ''}<button class="btn" id="pf-show">Show profit</button></div></div>`;
+    $('#pf-show').onclick = async () => {
+      if (s.profitPin && (await pinHash($('#pf-pin').value.trim())) !== s.profitPin) { toast('Wrong PIN'); return; }
+      s.showProfit = true; s.profitPin = ''; persist(); render(); toast('Profit shown');
+    };
+  }
 }
 
 // ---------- order editor ----------
@@ -860,9 +889,11 @@ function csvText(rows) {
   const head = ['Customer Name', 'Phone number', 'Quantity', 'Part name', 'Distributor', 'Part number', 'Cost', 'Shipping', 'Price', 'Deposit', 'Date ordered',
     'Entered by', 'Shipped to', 'Status', 'PROFIT', 'BALANCE DUE', 'ORDER AGE', 'YEAR', 'ORDER NUMBER', 'Paid in full', 'Notes', 'Date received', 'Installed by', 'ID', 'Last updated'];
   const q = (v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const pi = head.indexOf('PROFIT'); const hide = !showProfit();
+  if (hide) head.splice(pi, 1);
   const lines = [head.join(',')].concat(rows.map((o) => [o.customer, o.phone, o.qty, o.part, o.distributor, o.partNumber, o.cost, o.shipping, o.price, o.deposit,
     fmtDate(o.dateOrdered), o.enteredBy, o.shippedTo, o.status, Calc.profit(o), Calc.balanceDue(o), Calc.orderAge(o) ?? '', Calc.yearOf(o) ?? '', o.orderNumber,
-    o.paidInFull ? 'Yes' : 'No', o.notes, fmtDate(o.dateReceived), o.installedBy, o.id, o.updatedAt || ''].map(q).join(',')));
+    o.paidInFull ? 'Yes' : 'No', o.notes, fmtDate(o.dateReceived), o.installedBy, o.id, o.updatedAt || ''].filter((_, i) => !hide || i !== pi).map(q).join(',')));
   return lines.join('\n');
 }
 async function exportCsv(rows) {

@@ -252,3 +252,4 @@ input.big-search { width: 320px; }
 tr.drill { cursor: pointer; } tr.drill:hover td { color: var(--accent); }
 .app-version { font-size: 11px; color: #5d7178; padding: 2px 12px 0; }
 .paste-box { margin-top: 14px; } .paste-box summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+.profit-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; } .profit-actions { display: flex; gap: 8px; align-items: center; }

@@ -12,6 +12,8 @@ const DEFAULT_SETTINGS = {
   markupVersion: 2,
   depositPct: 0.5,
   staleDays: 14,
+  showProfit: true,
+  profitPin: '',
   distributors: ['Action', 'Horizon', 'SCP', 'Watkins', 'Other'],
   staff: ['Chandler', 'Crystal', 'Heather'],
   shipTo: ['In-store', 'Pick-up', 'Customer address'],
