@@ -1,4 +1,4 @@
-/* RB Service schedule (read from RB's CSV export), the Today jobs strip, weather on jobs, and the customer timeline.
+/* RB Service schedule (read from RB's CSV export), the Today jobs strip, and the customer timeline.
    Loaded before app.js; uses app.js globals at call time. */
 'use strict';
 
@@ -162,10 +162,9 @@ async function refreshRbFile() {
   if (r) scheduleImport(r.text, r.path, r.mtime, true);
 }
 
-// ---------- jobs + weather ----------
+// ---------- jobs ----------
 const jobsOn = (iso) => (state.data.jobs || []).filter((j) => j.date === iso);
 const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const x = new Date(y, m - 1, d + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-const localISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const isDone = (j) => /complete|done|finished|closed/i.test(j.status || '');
 function nextJobDay() {
   const t = todayISO();
@@ -179,33 +178,6 @@ function dayLabel(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 }
-// Day forecast for a date: the NWS day and night periods.
-function wxForDay(iso) {
-  if (!wx.data) return null;
-  const ps = wx.data.periods.filter((p) => p.start && localISO(new Date(p.start)) === iso);
-  if (!ps.length) return null;
-  const day = ps.find((p) => p.day), night = ps.find((p) => !p.day);
-  return { day, night, p: day || night };
-}
-// Weather at a job's hour: hourly if we have it, else the day period.
-function wxAt(iso, time) {
-  if (!wx.data) return null;
-  const h = time ? Number(time.slice(0, 2)) : 12;
-  const hr = wx.data.hourly.find((x) => { const d = new Date(x.start); return localISO(d) === iso && d.getHours() === h; });
-  if (hr) return hr;
-  const d = wxForDay(iso);
-  return d ? (h >= 18 && d.night) || d.day || d.night : null;
-}
-function wxFlag(w) {
-  if (!w) return '';
-  const kind = /thunder/i.test(w.short) ? 'storms' : /snow|sleet|ice/i.test(w.short) ? 'snow' : 'rain';
-  if (w.pop != null && w.pop >= 50) return `${w.pop}% ${kind}`;
-  if (w.temp <= 32) return `${w.temp}° freezing`;
-  if (windMax(w.wind) >= 25) return `wind ${windMax(w.wind)} mph`;
-  if (w.temp >= 95) return `${w.temp}° heat`;
-  return '';
-}
-
 // Open parts orders by customer, for "bring the part" hints.
 function openPartsByCustomer() {
   const m = new Map();
@@ -219,29 +191,24 @@ function jobsStrip() {
   const load = '<button class="btn small-btn" id="rb-load">Load RB schedule</button>';
   if (!all.length) {
     return `<section class="panel jobs-empty"><div><div class="section-title">Jobs</div>
-      <div class="muted small">Export the schedule from RB Service as a CSV file and load it here to see who's out where, with the weather and any parts to bring.</div></div>${load}</section>`;
+      <div class="muted small">Export the schedule from RB Service as a CSV file and load it here to see who's out where and which parts to bring.</div></div>${load}</section>`;
   }
   const iso = state.jobDay === 'next' ? nextJobDay() : todayISO();
   const jobs = jobsOn(iso);
   const parts = openPartsByCustomer();
   const techs = new Map();
   for (const j of jobs) { const k = j.tech || 'Unassigned'; if (!techs.has(k)) techs.set(k, []); techs.get(k).push(j); }
-  const dw = iso === todayISO() ? null : wxForDay(iso); // today's weather is already in the line above
   const stale = f && f.to && f.to < todayISO();
-  const dayWx = dw ? `<span class="jobs-wx">${wxIcon(dw.p)}${dw.day ? `<b>${dw.day.temp}°</b>` : ''}${dw.night ? ` <span class="muted">${dw.night.temp}°</span>` : ''}
-      <span class="muted">${esc(dw.p.short)}${Math.max(dw.day?.pop || 0, dw.night?.pop || 0) >= 30 ? ` · ${Math.max(dw.day?.pop || 0, dw.night?.pop || 0)}% precip` : ''}</span></span>` : '';
   const loaded = f ? `Loaded ${new Date(f.loadedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : '';
   return `<section class="panel jobs">
     <div class="jobs-head">
       <div class="section-title">${esc(dayLabel(iso))} <span class="count">${jobs.length} job${jobs.length === 1 ? '' : 's'}</span></div>
-      ${dayWx}
       <span class="jobs-tools"><span class="seg"><button class="seg-btn ${state.jobDay !== 'next' ? 'on' : ''}" data-day="today">Today</button><button class="seg-btn ${state.jobDay === 'next' ? 'on' : ''}" data-day="next">Next day</button></span>
       <span class="muted small ${stale ? 'warn' : ''}">${stale ? `Schedule only runs through ${fmtDate(f.to)}` : esc(loaded)}</span>${f && f.path ? '<button class="link" id="rb-reload">Reload</button>' : ''}<button class="link" id="rb-load">Load new…</button></span>
     </div>
     ${jobs.length ? `<div class="tech-cols">${[...techs].map(([t, js]) => `<div class="tech-col">
       <div class="tech-name">${esc(t)} <span class="muted">${js.length}</span></div>
       ${js.map((j) => {
-        const flag = wxFlag(wxAt(iso, j.time));
         const op = (parts.get(custKey(j.customer)) || []);
         const ready = op.filter((o) => ['Arrived', 'Called customer'].includes(o.status));
         const waiting = op.filter((o) => !ready.includes(o));
@@ -250,7 +217,6 @@ function jobsStrip() {
           <div class="muted small">${esc([j.type, j.city || (j.address || '').split(',').slice(-2, -1)[0]].filter(Boolean).join(' · '))}</div>
           ${ready.map((o) => `<div class="job-tag go">Bring: ${esc(o.part)}</div>`).join('')}
           ${waiting.map((o) => `<div class="job-tag">Part on order: ${esc(o.part)}</div>`).join('')}
-          ${flag ? `<div class="job-tag wxf">${esc(flag)}</div>` : ''}
         </div>`;
       }).join('')}</div>`).join('')}</div>`
     : `<div class="muted small" style="padding:4px 0 2px">No jobs on ${esc(dayLabel(iso).toLowerCase() === 'today' ? 'today' : dayLabel(iso))} in the loaded schedule.</div>`}
@@ -275,22 +241,6 @@ function jobTodos() {
     }
   }
   return out;
-}
-
-// ---------- slim weather line for Today ----------
-function wxLine() {
-  if (!S().weather) return '';
-  if (!wx.data) return `<div class="wx-line muted small">${wx.err ? 'Weather unavailable: ' + esc(wx.err) : 'Loading weather…'}</div>`;
-  const now = wx.data.hourly[0] || wx.data.periods[0];
-  const d = wxForDay(todayISO()) || {};
-  const alerts = wx.data.alerts.slice(0, 2);
-  const heads = wxHeadsUp().filter((h) => h.tone !== 'alert').slice(0, 2);
-  return `<div class="wx-line" id="wx-more" title="Open the forecast">
-    ${wxIcon(now)}<b>${now.temp}°</b><span class="muted">${esc(now.short)}</span>
-    ${d.day || d.night ? `<span class="muted">·</span><span>${d.day ? `High ${d.day.temp}°` : ''}${d.day && d.night ? ' · ' : ''}${d.night ? `Low ${d.night.temp}°` : ''}</span>` : ''}
-    ${alerts.map((a) => `<span class="wx-tag alert">${esc(a.event)}</span>`).join('')}
-    ${heads.map((h) => `<span class="wx-tag ${h.tone}">${esc(h.text)}</span>`).join('')}
-    <span class="wx-line-more">Forecast →</span></div>`;
 }
 
 // ---------- customer timeline ----------
