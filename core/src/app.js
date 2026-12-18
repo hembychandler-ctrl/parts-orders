@@ -308,8 +308,8 @@ function renderToday(main) {
   const dateLbl = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   main.innerHTML = `
     <div class="page-head">
-      <div><div class="muted today-date">${esc(dateLbl)} · <span class="clock">${esc(clockText())}</span></div>
-        <h1>${items.length ? `${items.length} thing${items.length === 1 ? '' : 's'} to do today` : 'Nothing to do right now'}</h1></div>
+      <div><h1>Today</h1>
+        <div class="muted today-date">${esc(dateLbl)} · <span class="clock">${esc(clockText())}</span></div></div>
       <div class="head-actions"><input type="search" id="tq" class="big-search" placeholder="Find a customer, part or order #">
         <button class="btn primary big" id="new-order">+ New order</button></div>
     </div>
@@ -319,7 +319,7 @@ function renderToday(main) {
       <div class="card"><div class="label">Deposits held</div><div class="value">${money(st.depositsHeld)}</div></div>
     </div>
     <div class="today-grid">
-      <section class="panel todo"><div class="section-title">To do</div>
+      <section class="panel todo"><div class="section-title">To do <span class="count">${items.length}</span></div>
         ${items.map((it, i) => `<div class="todo-row" data-i="${i}"><span class="dot ${it.tone}"></span>
           <div class="todo-text"><div class="todo-title">${esc(it.title)}</div><div class="muted small">${esc(it.sub)}</div></div>
           <button class="btn small-btn" data-act="${i}">${esc(it.btn)}</button></div>`).join('') || '<div class="all-clear">All clear</div>'}
