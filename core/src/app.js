@@ -222,20 +222,27 @@ function wxSummaryCard() {
     <div class="wx-now">${wxIcon(now, 'big')}<div><div class="wx-temp">${now.temp}°</div><div class="muted small">${esc(now.short)}</div></div>
       <div class="wx-next">${next.map((p) => `<div><span class="muted small">${esc(p.name)}</span><b>${p.day ? 'High' : 'Low'} ${p.temp}°</b>${p.pop ? `<span class="small wx-pop">${p.pop}% precip</span>` : ''}</div>`).join('')}</div></div>
     ${heads.map((h) => `<div class="wx-chip ${h.tone}">${esc(h.text)}</div>`).join('')}
+    <div class="wx-strip">${wxDays().slice(0, 5).map((x) => { const p = x.day || x.night; return `<div><span class="muted small">${esc(shortDay(p))}</span>${wxIcon(p)}<span class="small"><b>${x.day ? x.day.temp + '°' : ''}</b> <span class="muted">${x.night ? x.night.temp + '°' : ''}</span></span></div>`; }).join('')}</div>
   </section>`;
 }
+
+function wxDays() {
+  const days = [];
+  if (wx.data) for (const p of wx.data.periods) {
+    const last = days[days.length - 1];
+    if (!p.day && last && !last.night && last.day) last.night = p; else days.push(p.day ? { day: p } : { night: p });
+  }
+  return days;
+}
+const shortDay = (p) => (/tonight|this afternoon|today|this morning/i.test(p.name) ? 'Today' : p.name.replace(/ Night$/, '').slice(0, 3));
+const clockText = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 function renderWeather(main) {
   const loc = S().weather;
   loadWeather();
   const d = wx.data;
   const heads = wxHeadsUp();
-  // pair day + night periods into days
-  const days = [];
-  if (d) for (const p of d.periods) {
-    const last = days[days.length - 1];
-    if (!p.day && last && !last.night && last.day) last.night = p; else days.push(p.day ? { day: p } : { night: p });
-  }
+  const days = wxDays();
   const updated = d && d.updated ? new Date(d.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   main.innerHTML = `<div class="page-head"><div><h1>Weather</h1><div class="muted">${esc((d && d.place) || (loc && loc.label) || '')}${updated ? ` · National Weather Service, updated ${esc(updated)}` : ''}</div></div>
       <button class="btn" id="wx-refresh">${wx.loading ? 'Refreshing…' : 'Refresh'}</button></div>
@@ -301,7 +308,7 @@ function renderToday(main) {
   const dateLbl = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   main.innerHTML = `
     <div class="page-head">
-      <div><div class="muted today-date">${esc(dateLbl)}</div>
+      <div><div class="muted today-date">${esc(dateLbl)} · <span class="clock">${esc(clockText())}</span></div>
         <h1>${items.length ? `${items.length} thing${items.length === 1 ? '' : 's'} to do today` : 'Nothing to do right now'}</h1></div>
       <div class="head-actions"><input type="search" id="tq" class="big-search" placeholder="Find a customer, part or order #">
         <button class="btn primary big" id="new-order">+ New order</button></div>
@@ -599,6 +606,13 @@ function renderSettings(main) {
     <div class="toolbar" style="margin-top:8px"><button class="btn" id="add-tier">+ Add a price range</button></div>
     <div id="tier-preview" class="summary"></div>
     <div class="modal-actions"><span></span><button class="btn primary" id="s-save">Save settings</button></div></div>
+    <h2>Display</h2>
+    <div class="panel" style="max-width:760px" id="display-box">
+      <div class="disp-row"><span>Theme</span><div class="seg">${['light', 'dark'].map((t) => `<button class="seg-btn ${(s.theme || 'light') === t ? 'on' : ''}" data-theme-set="${t}">${t === 'light' ? 'Light' : 'Dark'}</button>`).join('')}</div></div>
+      <div class="disp-row"><span>Text size</span><div class="zoom-ctl"><button class="btn" id="z-minus">−</button><b id="z-val">${Math.round((s.zoom || 1) * 100)}%</b><button class="btn" id="z-plus">+</button></div></div>
+      <div class="disp-row"><span>Monitor</span><div class="profit-actions"><select id="disp-sel"><option>Loading…</option></select><button class="btn" id="disp-move">Move here</button></div></div>
+      <div class="disp-row"><span>Full screen <span class="muted small">(F11)</span></span><button class="btn primary" id="fs-btn">Go full screen</button></div>
+    </div>
     <h2>Weather location</h2>
     <div class="panel" style="max-width:760px">
       <div class="profit-row"><div><b id="wx-loc-label">${esc((s.weather && s.weather.label) || 'Not set')}</b><div class="muted small">Forecasts and alerts are for this spot.</div></div>
@@ -682,6 +696,14 @@ function renderSettings(main) {
     } catch (e) { alert('Could not restore: ' + e.message); }
   };
   drawProfitBox();
+  main.querySelectorAll('[data-theme-set]').forEach((b) => b.onclick = () => { S().theme = b.dataset.themeSet; applyDisplay(); persist(); render(); });
+  $('#z-minus').onclick = () => setZoom(-0.1); $('#z-plus').onclick = () => setZoom(0.1);
+  if (window.api.displays) window.api.displays().then((ds) => {
+    $('#disp-sel').innerHTML = ds.map((d) => `<option value="${d.id}" ${d.current ? 'selected' : ''}>${esc(d.label)}${d.current ? ' (this one)' : ''}</option>`).join('');
+    $('#disp-move').disabled = ds.length < 2;
+  });
+  $('#disp-move').onclick = () => window.api.moveTo(Number($('#disp-sel').value));
+  $('#fs-btn').onclick = () => window.api.fullscreen(true);
   $('#wx-find').onclick = async () => {
     const q = $('#wx-addr').value.trim(); if (!q) return;
     $('#wx-matches').innerHTML = '<div class="muted small" style="margin-top:10px">Looking up…</div>';
@@ -1024,6 +1046,25 @@ async function exportCsv(rows) {
   if (p) toast('Exported ' + rows.length + ' orders');
 }
 
+// ---------- display: theme, text size, clock ----------
+function applyDisplay() {
+  document.documentElement.dataset.theme = S().theme === 'dark' ? 'dark' : 'light';
+  if (window.api.zoom) window.api.zoom(S().zoom || 1);
+}
+function setZoom(delta, reset) {
+  const z = reset ? 1 : Math.round(Math.min(1.6, Math.max(0.8, (S().zoom || 1) + delta)) * 100) / 100;
+  S().zoom = z; applyDisplay(); persist();
+  const v = $('#z-val'); if (v) v.textContent = Math.round(z * 100) + '%';
+  toast(`Text size ${Math.round(z * 100)}%`);
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === '=' || e.key === '+') { e.preventDefault(); setZoom(0.1); }
+  else if (e.key === '-') { e.preventDefault(); setZoom(-0.1); }
+  else if (e.key === '0') { e.preventDefault(); setZoom(0, true); }
+});
+setInterval(() => { document.querySelectorAll('.clock').forEach((c) => { c.textContent = clockText(); }); }, 15000);
+
 // ---------- boot ----------
 document.querySelectorAll('.nav').forEach((b) => b.onclick = () => { if (b.dataset.view === state.view) return; if (!leaveOk()) return; formDirty = false; state.view = b.dataset.view; render(); });
 document.addEventListener('keydown', (e) => {
@@ -1032,10 +1073,15 @@ document.addEventListener('keydown', (e) => {
 });
 (async () => {
   state.data = await window.api.load();
+  applyDisplay();
   setTimeout(() => loadWeather(), 500);
   setInterval(() => loadWeather(), 30 * 60 * 1000);
   if (window.api.version) window.api.version().then((v) => { if (v) $('#app-version').textContent = 'Version ' + v; }).catch(() => {});
   $('#save-state').textContent = `${state.data.orders.length} orders loaded`;
   render();
-  setInterval(() => { if (!$('#modal-root').innerHTML && !formDirty) render(); }, 60 * 60 * 1000); // refresh order ages hourly
+  // Keep a wall display current: re-draw every 5 minutes unless someone is mid-edit or typing.
+  setInterval(() => {
+    const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+    if (!$('#modal-root').innerHTML && !formDirty && !typing) render();
+  }, 5 * 60 * 1000);
 })();

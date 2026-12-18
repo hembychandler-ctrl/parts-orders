@@ -279,3 +279,53 @@ tr.drill { cursor: pointer; } tr.drill:hover td { color: var(--accent); }
 .wx-day-name { font-weight: 650; }
 .wx-hilo { display: flex; gap: 10px; align-items: baseline; font-size: 20px; }
 .wx-match { margin-top: 8px; border: 1px solid var(--line); }
+
+/* ---------- Display: clock, strip, settings ---------- */
+.clock { font-variant-numeric: tabular-nums; }
+.wx-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.wx-strip > div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.wx-strip .wx-ico { width: 22px; height: 22px; }
+.disp-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); gap: 16px; }
+.disp-row:first-child { border-top: 0; padding-top: 0; }
+.zoom-ctl { display: flex; align-items: center; gap: 10px; } .zoom-ctl b { min-width: 48px; text-align: center; }
+
+/* ---------- Big screens (desk monitor) ---------- */
+@media (min-width: 1680px) {
+  #main { padding: 40px 56px 56px; }
+  .today-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 3fr); }
+  .today-side { display: contents; }
+  .today-side > .wx-card { order: 0; }
+  h1 { font-size: 30px; }
+  .today-date { font-size: 16px; }
+  .todo-row { padding: 15px 24px; }
+  .wx-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .split { grid-template-columns: 360px minmax(0, 1fr); }
+  .odetail { max-width: 1100px; }
+}
+
+/* ---------- Dark theme ---------- */
+[data-theme="dark"] {
+  --bg: #0f1a1f; --panel: #17252c; --line: #26363e; --line-soft: #1f2e35; --text: #e6eef0; --muted: #8fa1a8;
+  --accent: #2bb3bd; --accent-ink: #5fd0d8; --accent-soft: #163a40; --side: #0a1317; --good: #5cc488; --bad: #ef7a65; --warn: #f0a04b;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+  color-scheme: dark;
+}
+[data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea, [data-theme="dark"] .btn, [data-theme="dark"] .chip { background-color: #1c2d35; }
+[data-theme="dark"] .btn:hover { background: #22363f; border-color: #33474f; }
+[data-theme="dark"] .btn.primary { background: var(--accent); border-color: var(--accent); color: #062126; }
+[data-theme="dark"] .chip.on { background: var(--text); color: #0f1a1f; }
+[data-theme="dark"] th, [data-theme="dark"] tfoot td { background: #1a2a31; }
+[data-theme="dark"] tbody tr:hover, [data-theme="dark"] .list-item:hover, [data-theme="dark"] .todo-row:hover, [data-theme="dark"] .orow:hover { background: #1d3038; }
+[data-theme="dark"] .summary, [data-theme="dark"] .form .calc, [data-theme="dark"] .wx-chip { background: #1d2e36; color: var(--text); }
+[data-theme="dark"] .modal, [data-theme="dark"] .modal-actions, [data-theme="dark"] .detail-actions { background: var(--panel); }
+[data-theme="dark"] .seg { background: #1d2e36; } [data-theme="dark"] .seg-btn.on { background: #2a3f48; color: var(--text); }
+[data-theme="dark"] .orow.sel { background: var(--accent-soft); }
+[data-theme="dark"] .st-Ordered { background: #3a2c12; color: #f3c27a; } [data-theme="dark"] .st-Arrived { background: #123344; color: #8fd0ea; }
+[data-theme="dark"] .st-Called-customer { background: #2a2448; color: #bdb2f5; } [data-theme="dark"] .st-On-hold { background: #2a3135; color: #b6c0c4; }
+[data-theme="dark"] .st-Installed, [data-theme="dark"] .st-Sold { background: #163626; color: #8fd6a8; } [data-theme="dark"] .st-Declined { background: #3d1e19; color: #f0a596; }
+[data-theme="dark"] .wx-chip.freeze, [data-theme="dark"] .wx-chip.alert, [data-theme="dark"] .wx-alert { background: #3d1e19; color: #f6b3a6; border-color: #5a2a22; }
+[data-theme="dark"] .wx-chip.cold, [data-theme="dark"] .wx-chip.rain { background: #14304a; color: #9cc7ef; }
+[data-theme="dark"] .wx-chip.wind, [data-theme="dark"] .wx-chip.heat { background: #3a2a12; color: #f3c27a; }
+[data-theme="dark"] .wx-pop { color: #7fb6ea; } [data-theme="dark"] .wx-rain, [data-theme="dark"] .wx-storm { color: #7fb6ea; } [data-theme="dark"] .wx-moon { color: #aab6c4; }
+[data-theme="dark"] .card::after { opacity: 1; }
+[data-theme="dark"] .form label, [data-theme="dark"] .tier-from { color: #a9b9bf; } [data-theme="dark"] .form .calc { color: #c9d6da; }
