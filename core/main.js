@@ -155,7 +155,7 @@ ipcMain.handle('weather:get', async (_e, { lat, lon }) => {
     place: p.place,
     updated: f.properties.updateTime || f.properties.updated || f.properties.generatedAt || '',
     periods: (f.properties.periods || []).map(per),
-    hourly: (h.properties.periods || []).slice(0, 24).map(per),
+    hourly: (h.properties.periods || []).slice(0, 72).map(per),
     alerts: (a.features || []).map((x) => ({ event: x.properties.event, headline: x.properties.headline, severity: x.properties.severity,
       ends: x.properties.ends || x.properties.expires, desc: x.properties.description, instruction: x.properties.instruction })),
   };
@@ -181,8 +181,12 @@ ipcMain.handle('file:openText', async (e, { filters }) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
   if (r.canceled || !r.filePaths.length) return null;
-  return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8') };
+  return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8'), mtime: fs.statSync(r.filePaths[0]).mtimeMs };
 });
+// Re-reading a schedule export the user already picked. Only plain text exports.
+const okText = (p) => typeof p === 'string' && /\.(csv|tsv|txt)$/i.test(p);
+ipcMain.handle('file:readText', (_e, p) => (okText(p) ? { path: p, text: fs.readFileSync(p, 'utf8'), mtime: fs.statSync(p).mtimeMs } : null));
+ipcMain.handle('file:statText', (_e, p) => (okText(p) && fs.existsSync(p) ? { mtime: fs.statSync(p).mtimeMs } : null));
 ipcMain.handle('print', (e) => {
   BrowserWindow.fromWebContents(e.sender).webContents.print({ printBackground: true });
 });

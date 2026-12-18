@@ -267,12 +267,13 @@ function todayItems() {
   const name = (o) => Calc.titleCase(o.customer);
   const isOpen = (o) => !CLOSED.includes(o.status);
   const items = [];
-  for (const h of wxHeadsUp().filter((x) => ['alert', 'freeze'].includes(x.tone)).slice(0, 2)) {
-    items.push({ tone: 'warn', view: 'weather', title: h.text, sub: h.sub, btn: 'Weather' });
-  }
+  // Weather lives in the line under the date; only the freeze warning is a real to-do.
+  const fz = wxHeadsUp().find((x) => x.tone === 'freeze');
+  if (fz) items.push({ tone: 'warn', view: 'weather', title: 'Check freeze protection', sub: `${fz.text}. Especially pools and spas without power.`, btn: 'Forecast' });
   os.filter((o) => o.status === 'Ordered' && age(o) > s.staleDays).sort((a, b) => age(b) - age(a)).forEach((o) => items.push({ o, tone: 'warn',
     title: `Check on ${name(o)}'s ${o.part}`, sub: `${[o.distributor, o.orderNumber && '#' + o.orderNumber].filter(Boolean).join(' ')} · ordered ${age(o)} days ago`,
     btn: 'Mark arrived', act: () => setStatus(o, 'Arrived') }));
+  items.push(...jobTodos());
   os.filter((o) => o.status === 'Arrived').forEach((o) => items.push({ o, tone: 'go',
     title: `Call ${name(o)}: ${o.part} is in`, sub: o.phone || 'No phone number on file', btn: 'Called', act: () => setStatus(o, 'Called customer') }));
   os.filter((o) => ['Installed', 'Sold'].includes(o.status) && Calc.balanceDue(o) > 0.004).forEach((o) => items.push({ o, tone: 'warn',
@@ -295,6 +296,7 @@ function todayItems() {
 function setStatus(o, st) {
   if (st === 'Installed' && !o.installedBy) { openOrder(o.id, { status: 'Installed' }); return; }
   if (['Arrived', 'Called customer'].includes(st) && !o.dateReceived) o.dateReceived = todayISO();
+  if (['Installed', 'Sold'].includes(st) && !o.dateDone) o.dateDone = todayISO();
   o.status = st; o.updatedAt = new Date().toISOString();
   persist(); render(); toast(`${Calc.titleCase(o.customer)}: ${o.part} → ${st}`);
 }
@@ -313,18 +315,20 @@ function renderToday(main) {
       <div class="head-actions"><input type="search" id="tq" class="big-search" placeholder="Find a customer, part or order #">
         <button class="btn primary big" id="new-order">+ New order</button></div>
     </div>
+    ${wxLine()}
     <div class="cards three">
       <div class="card"><div class="label">Open orders</div><div class="value">${open.length}</div></div>
       <div class="card"><div class="label">Owed by customers</div><div class="value">${money(st.outstanding)}</div></div>
       <div class="card"><div class="label">Deposits held</div><div class="value">${money(st.depositsHeld)}</div></div>
     </div>
+    ${jobsStrip()}
     <div class="today-grid">
       <section class="panel todo"><div class="section-title">To do <span class="count">${items.length}</span></div>
         ${items.map((it, i) => `<div class="todo-row" data-i="${i}"><span class="dot ${it.tone}"></span>
           <div class="todo-text"><div class="todo-title">${esc(it.title)}</div><div class="muted small">${esc(it.sub)}</div></div>
           <button class="btn small-btn" data-act="${i}">${esc(it.btn)}</button></div>`).join('') || '<div class="all-clear">All clear</div>'}
       </section>
-      <div class="today-side">${wxSummaryCard()}
+      <div class="today-side">
       <section class="panel"><div class="section-title" style="justify-content:space-between">Waiting on parts <button class="link" id="all-open">All open →</button></div>
         ${waiting.map((o) => `<div class="wait-row" data-id="${esc(o.id)}"><span><b>${esc(Calc.titleCase(o.customer))}</b> <span class="muted">· ${esc(o.part)}</span></span>
           <span class="${(Calc.orderAge(o) ?? 0) > S().staleDays ? 'warn' : 'muted'}">${Calc.orderAge(o) ?? ''} d</span></div>`).join('') || '<div class="muted small">Nothing on order.</div>'}
@@ -333,6 +337,7 @@ function renderToday(main) {
     <div id="tq-results"></div>`;
   loadWeather();
   if ($('#wx-more')) $('#wx-more').onclick = () => { state.view = 'weather'; render(); };
+  bindJobsStrip(main);
   $('#new-order').onclick = () => { state.view = 'open'; state.openSel = 'new'; render(); };
   $('#all-open').onclick = () => { state.view = 'open'; render(); };
   main.querySelectorAll('.wait-row').forEach((el) => el.onclick = () => goToOrder(el.dataset.id));
@@ -417,6 +422,7 @@ function bindRows(el) {
       const o = state.data.orders.find((x) => x.id === sel.dataset.id);
       if (sel.value === 'Installed' && !o.installedBy) { const v = sel.value; sel.value = o.status; openOrder(o.id, { status: v }); return; }
       if (['Arrived', 'Called customer'].includes(sel.value) && !o.dateReceived) o.dateReceived = todayISO();
+      if (['Installed', 'Sold'].includes(sel.value) && !o.dateDone) o.dateDone = todayISO();
       o.status = sel.value; o.updatedAt = new Date().toISOString();
       persist(); render(); toast(`${o.customer}: ${o.status}`);
     };
@@ -447,11 +453,16 @@ function smallTable(orders, cols = ['customer', 'phone', 'part', 'status', 'pric
 function renderCustomers(main) {
   const q = state.custQ.toLowerCase();
   const map = new Map();
+  const get = (k) => { if (!map.has(k)) map.set(k, { name: Calc.titleCase(k), phones: new Set(), orders: [], jobs: [], addr: '' }); return map.get(k); };
   for (const o of state.data.orders) {
-    const k = Calc.normName(o.customer); if (!k) continue;
-    if (!map.has(k)) map.set(k, { name: Calc.titleCase(k), phones: new Set(), orders: [] });
-    const c = map.get(k); if (o.phone) c.phones.add(o.phone); c.orders.push(o);
+    const k = custKey(o.customer); if (!k) continue;
+    const c = get(k); if (o.phone) c.phones.add(o.phone); c.orders.push(o);
   }
+  for (const j of state.data.jobs || []) {
+    const k = custKey(j.customer); if (!k) continue;
+    const c = get(k); if (j.phone) c.phones.add(j.phone); c.jobs.push(j); if (j.address) c.addr = [j.address, j.city].filter(Boolean).join(', ');
+  }
+  for (const k of Object.keys(state.data.customerNotes || {})) if (customerNotes(k).length) get(k);
   const list = [...map.values()].filter((c) => !q || c.name.toLowerCase().includes(q) || [...c.phones].join(' ').includes(q))
     .sort((a, b) => a.name.localeCompare(b.name));
   const sel = state.selCustomer && map.get(state.selCustomer);
@@ -461,8 +472,9 @@ function renderCustomers(main) {
         <div style="padding:10px"><input type="search" id="cq" placeholder="Search name or phone" value="${esc(state.custQ)}" style="width:100%"></div>
         ${list.map((c) => {
           const bal = c.orders.reduce((t, o) => t + Calc.balanceDue(o), 0);
-          return `<div class="list-item" data-k="${esc(Calc.normName(c.name))}"><b>${esc(c.name)}</b>
-            <div class="small muted">${esc([...c.phones].join(', ') || 'no phone')} · ${c.orders.length} part${c.orders.length > 1 ? 's' : ''}${bal > 0.004 ? ` · <span class="warn">owes ${money(bal)}</span>` : ''}</div></div>`;
+          const bits = [c.orders.length && `${c.orders.length} part${c.orders.length > 1 ? 's' : ''}`, c.jobs.length && `${c.jobs.length} visit${c.jobs.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+          return `<div class="list-item ${state.selCustomer === Calc.normName(c.name) ? 'on' : ''}" data-k="${esc(Calc.normName(c.name))}"><b>${esc(c.name)}</b>
+            <div class="small muted">${esc([...c.phones][0] || 'no phone')}${bits ? ' · ' + bits : ''}${bal > 0.004 ? ` · <span class="warn">owes ${money(bal)}</span>` : ''}</div></div>`;
         }).join('')}
       </div>
       <div>${sel ? customerDetail(sel) : '<div class="empty">Select a customer</div>'}</div>
@@ -470,18 +482,22 @@ function renderCustomers(main) {
   $('#cq').oninput = (e) => { state.custQ = e.target.value; rerenderKeepFocus('#cq'); };
   main.querySelectorAll('.list-item').forEach((el) => el.onclick = () => { state.selCustomer = el.dataset.k; render(); });
   const n = $('#new-for-cust'); if (n) n.onclick = () => openOrder(null, { customer: sel.name, phone: [...sel.phones][0] || '' });
+  if (sel) bindTimeline(main, state.selCustomer);
   bindRows(main);
 }
 function customerDetail(c) {
   const live = c.orders.filter((o) => o.status !== 'Declined');
   const sum = (f) => live.reduce((t, o) => t + f(o), 0);
-  return `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center">
-      <div><h1 style="margin:0">${esc(c.name)}</h1><div class="muted">${esc([...c.phones].join(', ') || 'No phone on file')}</div></div>
-      <button class="btn primary" id="new-for-cust">+ New order for ${esc(c.name)}</button></div>
+  const k = Calc.normName(c.name);
+  const lastVisit = c.jobs.map((j) => j.date).filter((d) => d <= todayISO()).sort().pop();
+  return `<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:16px">
+      <div><h1 style="margin:0">${esc(c.name)}</h1><div class="muted">${esc([[...c.phones].join(', ') || 'No phone on file', c.addr].filter(Boolean).join(' · '))}</div></div>
+      <button class="btn primary" id="new-for-cust">+ New order</button></div>
     <div class="summary"><div>Parts ordered<b>${c.orders.length}</b></div><div>Revenue<b>${money(sum((o) => Calc.num(o.price)))}</b></div>
-      <div>Balance owed<b>${money(sum(Calc.balanceDue))}</b></div></div></div>
-    <h2>Order history</h2>${smallTable(c.orders.slice().sort((a, b) => (b.dateOrdered || '').localeCompare(a.dateOrdered || '')),
-      ['part', 'dateOrdered', 'status', 'price', 'balance'])}`;
+      <div>RB visits<b>${c.jobs.length}</b></div><div>Last visit<b>${lastVisit ? fmtDate(lastVisit) : '—'}</b></div></div></div>
+    <h2>Timeline</h2>${timelineHtml(c, k)}
+    ${c.orders.length ? `<h2>Orders</h2>${smallTable(c.orders.slice().sort((a, b) => (b.dateOrdered || '').localeCompare(a.dateOrdered || '')),
+      ['part', 'dateOrdered', 'status', 'price', 'balance'])}` : ''}`;
 }
 
 // ---------- dashboard periods ----------
@@ -628,6 +644,9 @@ function renderSettings(main) {
         <button class="btn" id="backup">Save a backup file…</button>
         <button class="btn" id="restore">Restore from backup file…</button>
       </div>
+      <h2>RB Service schedule</h2>
+      <p class="muted small" style="margin-top:0">${state.data.rbFile ? `${state.data.rbFile.count} jobs loaded from ${esc((state.data.rbFile.path || '').split(/[\\/]/).pop() || 'a file')}, ${fmtDate(state.data.rbFile.from)} to ${fmtDate(state.data.rbFile.to)}. If RB saves over the same file, the app picks up the changes on its own.` : 'Export the schedule from RB Service as a CSV file, then load it here or from the Today page.'}</p>
+      <div class="toolbar"><button class="btn" id="rb-load-s">Load RB schedule…</button>${(state.data.jobs || []).length ? '<button class="btn" id="rb-clear">Clear schedule</button>' : ''}</div>
       <h2>Share with Google Sheets</h2>
       <div class="toolbar">
         <button class="btn primary" id="export-all">Export all orders…</button>
@@ -719,6 +738,8 @@ function renderSettings(main) {
   };
   $('#import-paste').onclick = () => importText($('#paste').value, '\t');
   $('#export-all').onclick = () => exportCsv(state.data.orders.slice().sort((a, b) => (a.dateOrdered || '').localeCompare(b.dateOrdered || '')));
+  $('#rb-load-s').onclick = () => loadRbFile();
+  if ($('#rb-clear')) $('#rb-clear').onclick = () => { if (!confirm('Remove all loaded RB jobs? Customer notes and orders stay.')) return; state.data.jobs = []; delete state.data.rbFile; persist(); render(); };
   $('#import-file').onclick = async () => {
     const f = await window.api.openText({ filters: [{ name: 'CSV / TSV', extensions: ['csv', 'tsv', 'txt'] }] });
     if (f) importText(f.text, f.path.endsWith('.tsv') ? '\t' : ',');
@@ -898,6 +919,7 @@ function openOrder(id, prefill, target) {
     read();
     if (!o.customer) { alert('Customer name is required.'); return false; }
     o.year = o.dateOrdered ? Number(o.dateOrdered.slice(0, 4)) : (o.year || new Date().getFullYear());
+    if (['Installed', 'Sold'].includes(o.status) && !o.dateDone && (!existing || existing.status !== o.status)) o.dateDone = todayISO();
     o.updatedAt = new Date().toISOString();
     if (existing) Object.assign(existing, o); else state.data.orders.push(o);
     formDirty = false;
@@ -1076,6 +1098,8 @@ document.addEventListener('keydown', (e) => {
   applyDisplay();
   setTimeout(() => loadWeather(), 500);
   setInterval(() => loadWeather(), 30 * 60 * 1000);
+  setTimeout(() => refreshRbFile(), 1500);
+  setInterval(() => { if (!$('#modal-root').innerHTML && !formDirty) refreshRbFile(); }, 2 * 60 * 1000);
   if (window.api.version) window.api.version().then((v) => { if (v) $('#app-version').textContent = 'Version ' + v; }).catch(() => {});
   $('#save-state').textContent = `${state.data.orders.length} orders loaded`;
   render();

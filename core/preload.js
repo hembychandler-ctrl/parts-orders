@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('api', {
   openDataFolder: () => ipcRenderer.invoke('data:openFolder'),
   saveText: (opts) => ipcRenderer.invoke('file:saveText', opts),
   openText: (opts) => ipcRenderer.invoke('file:openText', opts),
+  readText: (p) => ipcRenderer.invoke('file:readText', p),
+  statText: (p) => ipcRenderer.invoke('file:statText', p),
   print: () => ipcRenderer.invoke('print'),
   version: () => ipcRenderer.invoke('app:version'),
   weather: (lat, lon) => ipcRenderer.invoke('weather:get', { lat, lon }),
