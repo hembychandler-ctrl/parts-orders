@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('api', {
   openText: (opts) => ipcRenderer.invoke('file:openText', opts),
   print: () => ipcRenderer.invoke('print'),
   version: () => ipcRenderer.invoke('app:version'),
+  weather: (lat, lon) => ipcRenderer.invoke('weather:get', { lat, lon }),
+  geocode: (q) => ipcRenderer.invoke('weather:geocode', q),
 });

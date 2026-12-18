@@ -253,3 +253,29 @@ tr.drill { cursor: pointer; } tr.drill:hover td { color: var(--accent); }
 .app-version { font-size: 11px; color: #5d7178; padding: 2px 12px 0; }
 .paste-box { margin-top: 14px; } .paste-box summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
 .profit-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; } .profit-actions { display: flex; gap: 8px; align-items: center; }
+
+/* ---------- Weather ---------- */
+.today-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.wx-ico { width: 26px; height: 26px; color: #5f6b70; flex-shrink: 0; }
+.wx-ico.big { width: 44px; height: 44px; } .wx-ico.mid { width: 34px; height: 34px; }
+.wx-sun, .wx-partly { color: #d9822b; } .wx-rain, .wx-storm { color: #2f6fae; } .wx-snow { color: #5b8fb9; } .wx-moon { color: #5a6472; }
+.wx-now { display: flex; align-items: center; gap: 14px; }
+.wx-temp { font-size: 32px; font-weight: 650; letter-spacing: -.02em; line-height: 1; }
+.wx-next { margin-left: auto; display: flex; gap: 18px; text-align: right; }
+.wx-next > div { display: flex; flex-direction: column; gap: 2px; }
+.wx-pop { color: #2f6fae; font-weight: 550; }
+.wx-chip { margin-top: 10px; font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 9px; background: #f3f1ec; }
+.wx-chip.freeze, .wx-chip.alert { background: #fde8e4; color: #9b2c1e; } .wx-chip.cold { background: #e8f0f8; color: #2c5d8a; }
+.wx-chip.rain { background: #e8f0f8; color: #2c5d8a; } .wx-chip.wind, .wx-chip.heat { background: #fdf0de; color: #8a4f0c; }
+.wx-alert { background: #fde8e4; border: 1px solid #f3c2b8; color: #6e1f14; border-radius: var(--radius); padding: 14px 18px; margin-bottom: 14px; }
+.wx-alert b { font-size: 15px; } .wx-alert details { margin-top: 6px; } .wx-alert p { white-space: pre-line; font-size: 13px; }
+.wx-heads { display: flex; flex-direction: column; gap: 4px; }
+.wx-head { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.wx-head .dot { margin-top: 6px; } .wx-head.freeze .dot { background: var(--bad); } .wx-head.cold .dot, .wx-head.rain .dot { background: #2f6fae; } .wx-head.wind .dot, .wx-head.heat .dot { background: #d9822b; }
+.wx-hours { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 10px; box-shadow: var(--shadow); }
+.wx-hour { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.wx-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.wx-day { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.wx-day-name { font-weight: 650; }
+.wx-hilo { display: flex; gap: 10px; align-items: baseline; font-size: 20px; }
+.wx-match { margin-top: 8px; border: 1px solid var(--line); }

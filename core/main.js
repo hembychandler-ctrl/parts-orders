@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
   depositPct: 0.5,
   staleDays: 14,
   showProfit: true,
+  weather: { lat: 38.3173, lon: -88.9031, label: 'Mount Vernon, IL' },
   profitPin: '',
   distributors: ['Action', 'Horizon', 'SCP', 'Watkins', 'Other'],
   staff: ['Chandler', 'Crystal', 'Heather'],
@@ -56,7 +57,7 @@ function writeData(data) {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 1000, minHeight: 650,
-    title: 'Parts Orders',
+    title: 'Coordination Hub',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
@@ -65,6 +66,50 @@ function createWindow() {
     return { action: 'deny' };
   });
 }
+
+
+// ---------- weather (National Weather Service, free US government data; Census geocoder for addresses) ----------
+const NWS_HEADERS = { 'User-Agent': 'CoordinationHub desktop app (pool and spa service)', Accept: 'application/geo+json' };
+async function getJSON(url, headers = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(url, { headers, signal: ctl.signal });
+    if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const pointCache = new Map();
+ipcMain.handle('weather:get', async (_e, { lat, lon }) => {
+  const key = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+  let p = pointCache.get(key);
+  if (!p) {
+    const j = await getJSON(`https://api.weather.gov/points/${key}`, NWS_HEADERS);
+    const rl = j.properties.relativeLocation && j.properties.relativeLocation.properties;
+    p = { forecast: j.properties.forecast, hourly: j.properties.forecastHourly, place: rl ? `${rl.city}, ${rl.state}` : '' };
+    pointCache.set(key, p);
+  }
+  const [f, h, a] = await Promise.all([
+    getJSON(p.forecast, NWS_HEADERS),
+    getJSON(p.hourly, NWS_HEADERS),
+    getJSON(`https://api.weather.gov/alerts/active?point=${key}`, NWS_HEADERS).catch(() => ({ features: [] })),
+  ]);
+  const per = (x) => ({ name: x.name, start: x.startTime, day: x.isDaytime, temp: x.temperature,
+    pop: x.probabilityOfPrecipitation ? x.probabilityOfPrecipitation.value : null, wind: x.windSpeed || '', windDir: x.windDirection || '',
+    short: x.shortForecast || '', detail: x.detailedForecast || '' });
+  return {
+    place: p.place,
+    updated: f.properties.updateTime || f.properties.updated || f.properties.generatedAt || '',
+    periods: (f.properties.periods || []).map(per),
+    hourly: (h.properties.periods || []).slice(0, 24).map(per),
+    alerts: (a.features || []).map((x) => ({ event: x.properties.event, headline: x.properties.headline, severity: x.properties.severity,
+      ends: x.properties.ends || x.properties.expires, desc: x.properties.description, instruction: x.properties.instruction })),
+  };
+});
+ipcMain.handle('weather:geocode', async (_e, q) => {
+  const j = await getJSON(`https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q)}&benchmark=Public_AR_Current&format=json`);
+  return ((j.result && j.result.addressMatches) || []).slice(0, 5).map((m) => ({ label: m.matchedAddress, lat: m.coordinates.y, lon: m.coordinates.x }));
+});
 
 ipcMain.handle('data:load', () => loadData());
 ipcMain.handle('app:version', () => global.partsOrdersVersion || '');

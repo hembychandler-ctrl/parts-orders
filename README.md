@@ -1,6 +1,6 @@
-# Parts Orders (desktop app)
+# Coordination Hub (desktop app, formerly Parts Orders)
 
-Tracks special-order parts for the shop. Replaces the old Google Sheet.
+Home base for the pool & spa coordinator: special-order parts, a Today to-do list, weather (National Weather Service), dashboard.
 
 Customer data is **not** in this repository. It lives only on each computer in
 `%APPDATA%\parts-orders\parts-orders.json`, with a daily backup in the `backups` folder next to it (30 kept).
@@ -10,7 +10,7 @@ Customer data is **not** in this repository. It lives only on each computer in
 - `core/`: the app itself (window, data storage, screens). Updates replace only this part.
 
 ## Pages
-Today (to-do list), Open orders (list + order panel), Customers, Dashboard (year / quarter / month), All orders, Settings.
+Today (to-do list), Weather, Open orders (list + order panel), Customers, Dashboard (year / quarter / month), All orders, Settings.
 
 ## Shipping an update
 1. Bump `version` in `package.json` (for example 1.1.0 to 1.2.0).

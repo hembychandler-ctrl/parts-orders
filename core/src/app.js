@@ -76,8 +76,10 @@ function updateAttnCount() {
 function render() {
   document.querySelectorAll('.nav').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
   const main = $('#main');
-  ({ open: renderOpen, today: renderToday, orders: renderOrders, customers: renderCustomers, dashboard: renderDashboard, settings: renderSettings })[state.view](main);
+  ({ open: renderOpen, today: renderToday, weather: renderWeather, orders: renderOrders, customers: renderCustomers, dashboard: renderDashboard, settings: renderSettings })[state.view](main);
   updateAttnCount();
+  const wn = wxHeadsUp().filter((x) => ['alert', 'freeze'].includes(x.tone)).length;
+  $('#wx-pill').textContent = wn ? String(wn) : '';
   const nOpen = openOrdersList().length;
   $('#open-count').textContent = nOpen ? String(nOpen) : '';
 }
@@ -156,6 +158,101 @@ function goToOrder(id) {
   else openOrder(id);
 }
 
+// ---------- weather ----------
+const wx = { data: null, at: 0, err: '', loading: false };
+const WX_ICONS = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  partly: '<path d="M8 3.5v1.5M3.5 8H2M4.8 4.8l1 1M12.5 5.5l-1 1"/><path d="M5.5 11a3 3 0 0 1 5.6-1.6"/><path d="M8 20h9a4 4 0 0 0 0-8 5 5 0 0 0-9.6 1.5A3.3 3.3 0 0 0 8 20z"/>',
+  cloud: '<path d="M7 19h10a4.5 4.5 0 0 0 .4-9 6 6 0 0 0-11.6 2A3.5 3.5 0 0 0 7 19z"/>',
+  rain: '<path d="M7 15h10a4 4 0 0 0 .4-8 6 6 0 0 0-11.6 2A3.2 3.2 0 0 0 7 15z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+  storm: '<path d="M7 14h10a4 4 0 0 0 .4-8 6 6 0 0 0-11.6 2A3.2 3.2 0 0 0 7 14z"/><path d="M12 14l-2 4h3l-2 4"/>',
+  snow: '<path d="M7 14h10a4 4 0 0 0 .4-8 6 6 0 0 0-11.6 2A3.2 3.2 0 0 0 7 14z"/><path d="M8 18h.01M12 20h.01M16 18h.01M10 22h.01M14 22h.01"/>',
+  fog: '<path d="M4 9h16M3 13h18M5 17h14"/>',
+  wind: '<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/>',
+};
+function wxKind(p) {
+  const t = (p.short || '').toLowerCase();
+  if (/thunder|t-storm/.test(t)) return 'storm';
+  if (/snow|sleet|ice|flurr|freezing/.test(t)) return 'snow';
+  if (/rain|shower|drizzle/.test(t)) return 'rain';
+  if (/fog|haze|smoke/.test(t)) return 'fog';
+  if (/partly|mostly sunny|mostly clear/.test(t)) return p.day === false ? 'moon' : 'partly';
+  if (/cloud|overcast/.test(t)) return 'cloud';
+  if (/wind|breez/.test(t)) return 'wind';
+  return p.day === false ? 'moon' : 'sun';
+}
+const wxIcon = (p, cls = '') => `<svg class="wx-ico ${cls} wx-${wxKind(p)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WX_ICONS[wxKind(p)]}</svg>`;
+const windMax = (w) => Math.max(0, ...String(w || '').match(/\d+/g)?.map(Number) || [0]);
+const hourLbl = (iso) => { const d = new Date(iso); const h = d.getHours(); return h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`; };
+
+function loadWeather(force) {
+  const loc = S().weather;
+  if (!loc || loc.lat == null || !window.api.weather) return;
+  if (wx.loading || (!force && wx.data && Date.now() - wx.at < 30 * 60 * 1000)) return;
+  wx.loading = true; wx.err = '';
+  window.api.weather(loc.lat, loc.lon).then((d) => { wx.data = d; wx.at = Date.now(); })
+    .catch((e) => { wx.err = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); })
+    .finally(() => { wx.loading = false; if (['today', 'weather'].includes(state.view) && !formDirty) render(); });
+}
+
+// Things a pool/spa coordinator should plan around in the next few days.
+function wxHeadsUp() {
+  const out = [];
+  if (!wx.data) return out;
+  for (const a of wx.data.alerts) out.push({ tone: 'alert', text: a.event, sub: a.headline || '' });
+  for (const p of wx.data.periods.slice(0, 8)) {
+    if (!p.day && p.temp <= 32) out.push({ tone: 'freeze', text: `${p.name}: freezing, low ${p.temp}°`, sub: 'Check freeze protection on pools and spas, especially any without power.' });
+    else if (!p.day && p.temp <= 36) out.push({ tone: 'cold', text: `${p.name}: near freezing, low ${p.temp}°`, sub: 'Possible frost.' });
+    if (p.pop != null && p.pop >= 60) out.push({ tone: 'rain', text: `${p.name}: ${p.pop}% chance of ${/thunder/i.test(p.short) ? 'storms' : /snow/i.test(p.short) ? 'snow' : 'rain'}`, sub: p.short });
+    if (windMax(p.wind) >= 25) out.push({ tone: 'wind', text: `${p.name}: wind up to ${windMax(p.wind)} mph`, sub: 'Cover removals and outdoor work may be tough.' });
+    if (p.day && p.temp >= 95) out.push({ tone: 'heat', text: `${p.name}: high of ${p.temp}°`, sub: 'Heat: plan outdoor work early.' });
+  }
+  return out;
+}
+
+function wxSummaryCard() {
+  const loc = S().weather;
+  if (!loc) return '';
+  if (!wx.data) return `<section class="panel wx-card"><div class="section-title">Weather</div><div class="muted small">${wx.err ? 'Weather unavailable: ' + esc(wx.err) : 'Loading the forecast…'}</div></section>`;
+  const now = wx.data.hourly[0] || wx.data.periods[0];
+  const next = wx.data.periods.slice(0, 2);
+  const heads = wxHeadsUp().slice(0, 3);
+  return `<section class="panel wx-card"><div class="section-title" style="justify-content:space-between">Weather <button class="link" id="wx-more">7-day →</button></div>
+    <div class="wx-now">${wxIcon(now, 'big')}<div><div class="wx-temp">${now.temp}°</div><div class="muted small">${esc(now.short)}</div></div>
+      <div class="wx-next">${next.map((p) => `<div><span class="muted small">${esc(p.name)}</span><b>${p.day ? 'High' : 'Low'} ${p.temp}°</b>${p.pop ? `<span class="small wx-pop">${p.pop}% precip</span>` : ''}</div>`).join('')}</div></div>
+    ${heads.map((h) => `<div class="wx-chip ${h.tone}">${esc(h.text)}</div>`).join('')}
+  </section>`;
+}
+
+function renderWeather(main) {
+  const loc = S().weather;
+  loadWeather();
+  const d = wx.data;
+  const heads = wxHeadsUp();
+  // pair day + night periods into days
+  const days = [];
+  if (d) for (const p of d.periods) {
+    const last = days[days.length - 1];
+    if (!p.day && last && !last.night && last.day) last.night = p; else days.push(p.day ? { day: p } : { night: p });
+  }
+  const updated = d && d.updated ? new Date(d.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  main.innerHTML = `<div class="page-head"><div><h1>Weather</h1><div class="muted">${esc((d && d.place) || (loc && loc.label) || '')}${updated ? ` · National Weather Service, updated ${esc(updated)}` : ''}</div></div>
+      <button class="btn" id="wx-refresh">${wx.loading ? 'Refreshing…' : 'Refresh'}</button></div>
+    ${!d ? `<div class="empty">${wx.err ? 'Could not load the forecast: ' + esc(wx.err) : 'Loading the forecast…'}</div>` : `
+    ${d.alerts.map((a) => `<div class="wx-alert"><b>${esc(a.event)}</b><div>${esc(a.headline || '')}</div>${a.desc ? `<details><summary>Details</summary><p>${esc(a.desc)}</p>${a.instruction ? `<p>${esc(a.instruction)}</p>` : ''}</details>` : ''}</div>`).join('')}
+    ${heads.filter((h) => h.tone !== 'alert').length ? `<div class="panel wx-heads"><div class="section-title">Heads up</div>${heads.filter((h) => h.tone !== 'alert').map((h) => `<div class="wx-head ${h.tone}"><span class="dot"></span><div><b>${esc(h.text)}</b><div class="muted small">${esc(h.sub)}</div></div></div>`).join('')}</div>` : ''}
+    <div class="section-title" style="margin-top:22px">Next 12 hours</div>
+    <div class="wx-hours">${d.hourly.slice(0, 12).map((h) => `<div class="wx-hour"><span class="muted small">${hourLbl(h.start)}</span>${wxIcon(h)}<b>${h.temp}°</b><span class="small wx-pop">${h.pop ? h.pop + '%' : ''}</span></div>`).join('')}</div>
+    <div class="section-title" style="margin-top:26px">7 days</div>
+    <div class="wx-days">${days.map((x) => { const p = x.day || x.night; return `<div class="wx-day">
+      <div class="wx-day-name">${esc(x.day ? x.day.name : x.night.name)}</div>${wxIcon(p, 'mid')}
+      <div class="wx-hilo">${x.day ? `<b>${x.day.temp}°</b>` : ''}${x.night ? `<span class="muted">${x.night.temp}°</span>` : ''}</div>
+      <div class="small">${esc(p.short)}</div>
+      <div class="small muted">${Math.max(x.day?.pop || 0, x.night?.pop || 0) ? `${Math.max(x.day?.pop || 0, x.night?.pop || 0)}% precip · ` : ''}${esc(p.wind)}</div></div>`; }).join('')}</div>`}`;
+  $('#wx-refresh').onclick = () => { loadWeather(true); render(); };
+}
+
 // ---------- today ----------
 function todayItems() {
   const s = S(); const os = state.data.orders;
@@ -163,6 +260,9 @@ function todayItems() {
   const name = (o) => Calc.titleCase(o.customer);
   const isOpen = (o) => !CLOSED.includes(o.status);
   const items = [];
+  for (const h of wxHeadsUp().filter((x) => ['alert', 'freeze'].includes(x.tone)).slice(0, 2)) {
+    items.push({ tone: 'warn', view: 'weather', title: h.text, sub: h.sub, btn: 'Weather' });
+  }
   os.filter((o) => o.status === 'Ordered' && age(o) > s.staleDays).sort((a, b) => age(b) - age(a)).forEach((o) => items.push({ o, tone: 'warn',
     title: `Check on ${name(o)}'s ${o.part}`, sub: `${[o.distributor, o.orderNumber && '#' + o.orderNumber].filter(Boolean).join(' ')} · ordered ${age(o)} days ago`,
     btn: 'Mark arrived', act: () => setStatus(o, 'Arrived') }));
@@ -217,19 +317,23 @@ function renderToday(main) {
           <div class="todo-text"><div class="todo-title">${esc(it.title)}</div><div class="muted small">${esc(it.sub)}</div></div>
           <button class="btn small-btn" data-act="${i}">${esc(it.btn)}</button></div>`).join('') || '<div class="all-clear">All clear</div>'}
       </section>
+      <div class="today-side">${wxSummaryCard()}
       <section class="panel"><div class="section-title" style="justify-content:space-between">Waiting on parts <button class="link" id="all-open">All open →</button></div>
         ${waiting.map((o) => `<div class="wait-row" data-id="${esc(o.id)}"><span><b>${esc(Calc.titleCase(o.customer))}</b> <span class="muted">· ${esc(o.part)}</span></span>
           <span class="${(Calc.orderAge(o) ?? 0) > S().staleDays ? 'warn' : 'muted'}">${Calc.orderAge(o) ?? ''} d</span></div>`).join('') || '<div class="muted small">Nothing on order.</div>'}
-      </section>
+      </section></div>
     </div>
     <div id="tq-results"></div>`;
+  loadWeather();
+  if ($('#wx-more')) $('#wx-more').onclick = () => { state.view = 'weather'; render(); };
   $('#new-order').onclick = () => { state.view = 'open'; state.openSel = 'new'; render(); };
   $('#all-open').onclick = () => { state.view = 'open'; render(); };
   main.querySelectorAll('.wait-row').forEach((el) => el.onclick = () => goToOrder(el.dataset.id));
-  main.querySelectorAll('.todo-row').forEach((el) => el.onclick = () => goToOrder(items[el.dataset.i].o.id));
+  const openItem = (it) => (it.view ? (state.view = it.view, render()) : goToOrder(it.o.id));
+  main.querySelectorAll('.todo-row').forEach((el) => el.onclick = () => openItem(items[el.dataset.i]));
   main.querySelectorAll('[data-act]').forEach((b) => b.onclick = (e) => {
     e.stopPropagation(); const it = items[b.dataset.act];
-    if (it.act) it.act(); else goToOrder(it.o.id);
+    if (it.act) it.act(); else openItem(it);
   });
   $('#tq').onkeydown = (e) => {
     if (e.key !== 'Enter') return;
@@ -495,6 +599,12 @@ function renderSettings(main) {
     <div class="toolbar" style="margin-top:8px"><button class="btn" id="add-tier">+ Add a price range</button></div>
     <div id="tier-preview" class="summary"></div>
     <div class="modal-actions"><span></span><button class="btn primary" id="s-save">Save settings</button></div></div>
+    <h2>Weather location</h2>
+    <div class="panel" style="max-width:760px">
+      <div class="profit-row"><div><b id="wx-loc-label">${esc((s.weather && s.weather.label) || 'Not set')}</b><div class="muted small">Forecasts and alerts are for this spot.</div></div>
+        <div class="profit-actions"><input id="wx-addr" placeholder="Shop street address, city, state" style="width:300px"><button class="btn" id="wx-find">Find</button></div></div>
+      <div id="wx-matches"></div>
+    </div>
     <h2>Profit</h2>
     <div class="panel" style="max-width:760px" id="profit-box"></div>
     <h2>Data</h2>
@@ -566,12 +676,25 @@ function renderSettings(main) {
   $('#restore').onclick = async () => {
     const f = await window.api.openText({ filters: [{ name: 'JSON', extensions: ['json'] }] }); if (!f) return;
     try {
-      const d = JSON.parse(f.text); if (!Array.isArray(d.orders)) throw new Error('Not a Parts Orders backup');
+      const d = JSON.parse(f.text); if (!Array.isArray(d.orders)) throw new Error('Not a Coordination Hub backup');
       if (!confirm(`Replace all ${state.data.orders.length} current orders with ${d.orders.length} orders from the backup?`)) return;
       state.data = { orders: d.orders, settings: { ...state.data.settings, ...(d.settings || {}), showProfit: state.data.settings.showProfit, profitPin: state.data.settings.profitPin } }; persist(); render(); toast('Backup restored');
     } catch (e) { alert('Could not restore: ' + e.message); }
   };
   drawProfitBox();
+  $('#wx-find').onclick = async () => {
+    const q = $('#wx-addr').value.trim(); if (!q) return;
+    $('#wx-matches').innerHTML = '<div class="muted small" style="margin-top:10px">Looking up…</div>';
+    try {
+      const m = await window.api.geocode(q);
+      $('#wx-matches').innerHTML = m.length ? m.map((x, i) => `<button class="orow wx-match" data-i="${i}"><b>${esc(x.label)}</b></button>`).join('')
+        : '<div class="muted small" style="margin-top:10px">No match. Try the full street address with city and state.</div>';
+      $('#wx-matches').querySelectorAll('.wx-match').forEach((b) => b.onclick = () => {
+        const x = m[b.dataset.i]; S().weather = { lat: x.lat, lon: x.lon, label: x.label };
+        wx.data = null; wx.at = 0; persist(); loadWeather(true); render(); toast('Weather location saved');
+      });
+    } catch (e) { $('#wx-matches').innerHTML = `<div class="muted small" style="margin-top:10px">Lookup failed: ${esc(e.message)}</div>`; }
+  };
   $('#import-paste').onclick = () => importText($('#paste').value, '\t');
   $('#export-all').onclick = () => exportCsv(state.data.orders.slice().sort((a, b) => (a.dateOrdered || '').localeCompare(b.dateOrdered || '')));
   $('#import-file').onclick = async () => {
@@ -909,6 +1032,8 @@ document.addEventListener('keydown', (e) => {
 });
 (async () => {
   state.data = await window.api.load();
+  setTimeout(() => loadWeather(), 500);
+  setInterval(() => loadWeather(), 30 * 60 * 1000);
   if (window.api.version) window.api.version().then((v) => { if (v) $('#app-version').textContent = 'Version ' + v; }).catch(() => {});
   $('#save-state').textContent = `${state.data.orders.length} orders loaded`;
   render();
