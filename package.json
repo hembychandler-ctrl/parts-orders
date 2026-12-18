@@ -1,0 +1,24 @@
+{
+  "name": "parts-orders",
+  "productName": "Parts Orders",
+  "version": "1.1.0",
+  "description": "Special-order parts tracker (replaces the Google Sheet)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/calc.test.js",
+    "bundle": "node scripts/make-bundle.js",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
+  },
+  "build": {
+    "appId": "com.local.partsorders",
+    "files": ["main.js", "core/**", "seed/**"],
+    "win": { "target": "nsis" },
+    "mac": { "target": "dmg" }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}
